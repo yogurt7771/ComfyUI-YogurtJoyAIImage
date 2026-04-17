@@ -1,0 +1,12 @@
+accelerate
+diffusers
+einops
+flash-attn
+loguru
+packaging
+pillow
+safetensors
+sentencepiece
+torch
+torchvision
+transformers
