@@ -1,22 +1,11 @@
 [project]
-name = "comfyui-yogurtjoyaiimage"
-description = "ComfyUI custom nodes for JoyAI-Image editing."
+name = "ComfyUI-YogurtNodes-JoyAIImage"
 version = "0.1.0"
-dependencies = [
-    "accelerate",
-    "diffusers==0.36.0",
-    "einops",
-    "flash-attn>=2.8.0",
-    "loguru",
-    "packaging",
-    "pillow",
-    "safetensors",
-    "sentencepiece",
-    "torch",
-    "torchvision",
-    "transformers>=4.57.0,<4.58.0",
-]
+description = "JoyAI-Image text-to-image and instruction image editing in ComfyUI."
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = ["accelerate", "diffusers", "flash-attn", "loguru", "packaging"]
 
 [tool.comfy]
-DisplayName = "ComfyUI-YogurtJoyAIImage"
+DisplayName = "ComfyUI-YogurtNodes-JoyAIImage"
 Icon = ""

@@ -28,6 +28,7 @@ IMPORT_REWRITES = {
     ],
     Path("models/pipeline.py"): [
         ("from modules.models.mmdit.dit import Transformer3DModel", "from .mmdit.dit import Transformer3DModel"),
+        ("device = self.transformer.device", "device = self._execution_device"),
     ],
     Path("models/mmdit/vae/__init__.py"): [
         ("from modules.models.mmdit.vae.wanvae import WanxVAE", "from .wanvae import WanxVAE"),
@@ -53,7 +54,7 @@ def rewrite_vendored_imports(vendored_root: Path) -> None:
 
 
 def sync_upstream(plugin_root: Path) -> Path:
-    source_root = plugin_root / "JoyAI-Image" / "src" / "modules"
+    source_root = plugin_root / ".reference" / "JoyAI-Image" / "src" / "modules"
     if not source_root.exists():
         raise FileNotFoundError(f"Upstream modules directory not found: {source_root}")
 

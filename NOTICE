@@ -1,0 +1,13 @@
+ComfyUI-YogurtNodes-JoyAIImage
+
+yogurt_joyai_image/joyai_modules is vendored from JoyAI-Image by sync_upstream.py,
+with relative-import rewrites and the pipeline execution device changed for CPU offload:
+  https://github.com/jd-opensource/JoyAI-Image (Apache-2.0)
+
+The vendored code includes files carrying these upstream notices:
+  Copyright 2024-2025 The Alibaba Wan Team Authors (WanVAE)
+  Copyright 2024 The HuggingFace Team (pipeline)
+  Copyright 2024 Stability AI, Katherine Crowson and The HuggingFace Team (scheduler)
+  Attention helpers adapted from https://github.com/hao-ai-lab/FastVideo (Apache-2.0)
+
+No third-party model weights are redistributed by this package.

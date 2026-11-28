@@ -752,7 +752,7 @@ class Pipeline(DiffusionPipeline):
         else:
             batch_size = prompt_embeds.shape[0]
 
-        device = self.transformer.device
+        device = self._execution_device
 
         # 3. Encode input prompt
         template_type = 'image' if num_frames == 1 else "video"

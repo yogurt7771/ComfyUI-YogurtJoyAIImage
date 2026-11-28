@@ -19,13 +19,41 @@ JOYAI_IMAGE_TRANSFORMER_FOLDER_NAME = "joyai_image_transformer"
 JOYAI_IMAGE_TEXT_ENCODER_FOLDER_NAME = "joyai_image_text_encoder"
 JOYAI_IMAGE_VAE_FOLDER_NAME = "joyai_image_vae"
 
+JOYAI_IMAGE_MODELS_DIR = os.path.join(folder_paths.models_dir, "JoyAI-Image-Edit")
+
+
+def _register_model_folder(folder_name: str, model_dir: str, extensions) -> None:
+    if folder_name not in folder_paths.folder_names_and_paths:
+        folder_paths.folder_names_and_paths[folder_name] = ([model_dir], extensions)
+        return
+    folder_paths.add_model_folder_path(folder_name, model_dir)
+
+
+_register_model_folder(JOYAI_IMAGE_TRANSFORMER_FOLDER_NAME, os.path.join(JOYAI_IMAGE_MODELS_DIR, "transformer"), folder_paths.supported_pt_extensions)
+_register_model_folder(JOYAI_IMAGE_TEXT_ENCODER_FOLDER_NAME, JOYAI_IMAGE_MODELS_DIR, {"folder"})
+_register_model_folder(JOYAI_IMAGE_VAE_FOLDER_NAME, os.path.join(JOYAI_IMAGE_MODELS_DIR, "vae"), folder_paths.supported_pt_extensions)
+
 JOYAI_IMAGE_EMPTY_OPTION = "[No JoyAI Image models found]"
+JOYAI_IMAGE_LOAD_DEVICE_OPTIONS = ["cpu", "accelerator"]
+JOYAI_IMAGE_MEMORY_MODE_OPTIONS = [
+    "model_cpu_offload",
+    "sequential_cpu_offload",
+    "keep_in_memory",
+]
 
 
 def device_to_string(device: torch.device) -> str:
     if getattr(device, "index", None) is None:
         return str(device)
     return f"{device.type}:{device.index}"
+
+
+def resolve_load_device(load_device_name: str, execution_device: torch.device) -> torch.device:
+    if load_device_name == "cpu":
+        return torch.device("cpu")
+    if load_device_name == "accelerator":
+        return execution_device
+    raise ValueError(f"Unsupported load device: {load_device_name}")
 
 
 def resolve_precision_name(precision_name: str, device: torch.device) -> str:
@@ -166,11 +194,32 @@ def extract_output_image_tensor(output) -> torch.Tensor:
     return image_tensor.permute(1, 2, 0).unsqueeze(0)
 
 
-def load_transformer_model(model_path: str, precision_name: str) -> JoyAIImageTransformerHandle:
+def apply_pipeline_memory_mode(pipe, memory_mode: str, device: torch.device, dtype: torch.dtype):
+    if getattr(device, "type", "cpu") == "cpu" or memory_mode == "keep_in_memory":
+        pipe.to(device=device, dtype=dtype)
+        return pipe
+
+    if memory_mode == "model_cpu_offload":
+        pipe.enable_model_cpu_offload(device=device)
+        return pipe
+
+    if memory_mode == "sequential_cpu_offload":
+        pipe.enable_sequential_cpu_offload(device=device)
+        return pipe
+
+    raise ValueError(f"Unsupported memory mode: {memory_mode}")
+
+
+def load_transformer_model(
+    model_path: str,
+    precision_name: str,
+    load_device_name: str = "cpu",
+) -> JoyAIImageTransformerHandle:
     from .joyai_modules.models.mmdit.dit import Transformer3DModel
 
-    device = comfy.model_management.get_torch_device()
-    resolved_precision, dtype = resolve_precision_dtype(precision_name, device)
+    execution_device = comfy.model_management.get_torch_device()
+    load_device = resolve_load_device(load_device_name, execution_device)
+    resolved_precision, dtype = resolve_precision_dtype(precision_name, execution_device)
 
     args = None
     config = {
@@ -187,7 +236,7 @@ def load_transformer_model(model_path: str, precision_name: str) -> JoyAIImageTr
         "theta": 10000,
         "attn_backend": "flash_attn",
         "dtype": dtype,
-        "device": device,
+        "device": load_device,
     }
 
     model = Transformer3DModel(args, **config)
@@ -205,7 +254,7 @@ def load_transformer_model(model_path: str, precision_name: str) -> JoyAIImageTr
             load_state_dict[key] = value
         model.load_state_dict(load_state_dict, strict=True)
 
-    model = model.to(device=device, dtype=dtype)
+    model = model.to(device=load_device, dtype=dtype)
     model.requires_grad_(False)
     model.eval()
     comfy.model_management.soft_empty_cache()
@@ -213,15 +262,21 @@ def load_transformer_model(model_path: str, precision_name: str) -> JoyAIImageTr
         model=model,
         model_path=model_path,
         precision=resolved_precision,
+        load_device=device_to_string(load_device),
     )
 
 
-def load_text_encoder_model(model_path: str, precision_name: str) -> JoyAIImageTextEncoderHandle:
+def load_text_encoder_model(
+    model_path: str,
+    precision_name: str,
+    load_device_name: str = "cpu",
+) -> JoyAIImageTextEncoderHandle:
     from .joyai_modules.models.mmdit.text_encoder import load_text_encoder
 
-    device = comfy.model_management.get_torch_device()
-    resolved_precision, dtype = resolve_precision_dtype(precision_name, device)
-    tokenizer, text_encoder = load_text_encoder(model_path, device=device, torch_dtype=dtype)
+    execution_device = comfy.model_management.get_torch_device()
+    load_device = resolve_load_device(load_device_name, execution_device)
+    resolved_precision, dtype = resolve_precision_dtype(precision_name, execution_device)
+    tokenizer, text_encoder = load_text_encoder(model_path, device=load_device, torch_dtype=dtype)
     text_encoder.requires_grad_(False)
     text_encoder.eval()
     comfy.model_management.soft_empty_cache()
@@ -230,18 +285,24 @@ def load_text_encoder_model(model_path: str, precision_name: str) -> JoyAIImageT
         tokenizer=tokenizer,
         model_path=model_path,
         precision=resolved_precision,
+        load_device=device_to_string(load_device),
     )
 
 
-def load_vae_model(model_path: str, precision_name: str) -> JoyAIImageVAEHandle:
+def load_vae_model(
+    model_path: str,
+    precision_name: str,
+    load_device_name: str = "cpu",
+) -> JoyAIImageVAEHandle:
     from .joyai_modules.models.mmdit.vae import WanxVAE
 
-    device = comfy.model_management.get_torch_device()
-    resolved_precision, dtype = resolve_precision_dtype(precision_name, device)
+    execution_device = comfy.model_management.get_torch_device()
+    load_device = resolve_load_device(load_device_name, execution_device)
+    resolved_precision, dtype = resolve_precision_dtype(precision_name, execution_device)
     vae = WanxVAE(
         pretrained=model_path,
         torch_dtype=dtype,
-        device=device_to_string(device),
+        device=device_to_string(load_device),
     )
     vae.requires_grad_(False)
     vae.eval()
@@ -250,6 +311,7 @@ def load_vae_model(model_path: str, precision_name: str) -> JoyAIImageVAEHandle:
         vae=vae,
         model_path=model_path,
         precision=resolved_precision,
+        load_device=device_to_string(load_device),
     )
 
 
@@ -264,6 +326,7 @@ def run_pipeline(
     seed: int,
     height: int,
     width: int,
+    memory_mode: str = "model_cpu_offload",
     image: Optional[torch.Tensor] = None,
     basesize: int = 1024,
 ) -> torch.Tensor:
@@ -296,6 +359,12 @@ def run_pipeline(
         transformer=transformer.model,
         scheduler=scheduler,
         args=cfg,
+    )
+    apply_pipeline_memory_mode(
+        pipeline,
+        memory_mode=memory_mode,
+        device=device,
+        dtype=resolve_precision_dtype(transformer.precision, device)[1],
     )
 
     prompts, negative_prompts, images, run_height, run_width = prepare_pipeline_inputs(
