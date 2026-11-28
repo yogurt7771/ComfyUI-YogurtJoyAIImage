@@ -30,6 +30,26 @@ IMPORT_REWRITES = {
         ("from modules.models.mmdit.dit import Transformer3DModel", "from .mmdit.dit import Transformer3DModel"),
         ("device = self.transformer.device", "device = self._execution_device"),
     ],
+    # Let CPU offload hooks move the VAE for encode/decode, keep the latent scale on the VAE's device,
+    # and report a torch.device like diffusers models do.
+    Path("models/mmdit/vae/wanvae.py"): [
+        ("import torch.nn.functional as F\n", "import torch.nn.functional as F\nfrom diffusers.utils.accelerate_utils import apply_forward_hook\n"),
+        (
+            "        self.mean = torch.tensor(mean, dtype=self.dtype, device=device)\n"
+            "        self.std = torch.tensor(std, dtype=self.dtype, device=device)\n"
+            "        self.scale = [self.mean, 1.0 / self.std]\n",
+            "        self.register_buffer(\"mean\", torch.tensor(mean, dtype=self.dtype, device=device), persistent=False)\n"
+            "        self.register_buffer(\"std\", torch.tensor(std, dtype=self.dtype, device=device), persistent=False)\n",
+        ),
+        ("scale=self.scale", "scale=[self.mean, 1.0 / self.std]"),
+        ("        self.device = device\n", ""),
+        (
+            "    def encode(self, videos, return_posterior=False, **kwargs):",
+            "    @property\n    def device(self):\n        return self.mean.device\n\n"
+            "    @apply_forward_hook\n    def encode(self, videos, return_posterior=False, **kwargs):",
+        ),
+        ("    def decode(self, zs, **kwargs):", "    @apply_forward_hook\n    def decode(self, zs, **kwargs):"),
+    ],
     Path("models/mmdit/vae/__init__.py"): [
         ("from modules.models.mmdit.vae.wanvae import WanxVAE", "from .wanvae import WanxVAE"),
     ],

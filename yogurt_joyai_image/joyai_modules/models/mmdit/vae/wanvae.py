@@ -5,6 +5,7 @@ import torch
 import torch.cuda.amp as amp
 import torch.nn as nn
 import torch.nn.functional as F
+from diffusers.utils.accelerate_utils import apply_forward_hook
 from einops import rearrange
 
 __all__ = [
@@ -645,7 +646,6 @@ class WanxVAE(nn.Module):
         super().__init__()
 
         self.dtype = torch_dtype
-        self.device = device
 
         mean = [
             -0.7571, -0.7089, -0.9113, 0.1075, -0.1745, 0.9653, -0.1517, 1.5508,
@@ -655,9 +655,8 @@ class WanxVAE(nn.Module):
             2.8184, 1.4541, 2.3275, 2.6558, 1.2196, 1.7708, 2.6052, 2.0743,
             3.2687, 2.1526, 2.8652, 1.5579, 1.6382, 1.1253, 2.8251, 1.9160
         ]
-        self.mean = torch.tensor(mean, dtype=self.dtype, device=device)
-        self.std = torch.tensor(std, dtype=self.dtype, device=device)
-        self.scale = [self.mean, 1.0 / self.std]
+        self.register_buffer("mean", torch.tensor(mean, dtype=self.dtype, device=device), persistent=False)
+        self.register_buffer("std", torch.tensor(std, dtype=self.dtype, device=device), persistent=False)
         
         self.config = lambda: None
         self.config.latents_mean = self.mean
@@ -673,6 +672,11 @@ class WanxVAE(nn.Module):
         ).eval().requires_grad_(False)
         self.model = self.model.to(device=device, dtype=torch_dtype)
 
+    @property
+    def device(self):
+        return self.mean.device
+
+    @apply_forward_hook
     def encode(self, videos, return_posterior=False, **kwargs):
         """
         videos: A list of videos each with shape [C, T, H, W].
@@ -680,16 +684,17 @@ class WanxVAE(nn.Module):
         with amp.autocast(dtype=torch.float):
             if return_posterior:
                 mus, log_vars = self.model.encode(
-                    videos, scale=self.scale, return_posterior=True)
+                    videos, scale=[self.mean, 1.0 / self.std], return_posterior=True)
                 return mus, log_vars
             else:
-                latents = self.model.encode(videos, scale=self.scale)
+                latents = self.model.encode(videos, scale=[self.mean, 1.0 / self.std])
                 return latents
 
+    @apply_forward_hook
     def decode(self, zs, **kwargs):
         with amp.autocast(dtype=torch.float):
             videos = [
-                self.model.decode(u.unsqueeze(0), scale=self.scale).clamp_(-1, 1).squeeze(0)
+                self.model.decode(u.unsqueeze(0), scale=[self.mean, 1.0 / self.std]).clamp_(-1, 1).squeeze(0)
                 for u in zs
             ]
             videos = torch.stack(videos, dim=0)
